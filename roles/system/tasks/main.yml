@@ -1,0 +1,17 @@
+# Beware, important distinction:
+# update_cache: true	-> updates the list of packets available in the repos.
+# upgrade: dist	-> Updates the already installed packets
+
+---
+- name: Update system APT package index
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install system utilities
+  ansible.builtin.apt:
+    name:
+      - curl
+      - ca-certificates
+      - unzip
+    state: present

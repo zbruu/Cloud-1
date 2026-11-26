@@ -1,0 +1,63 @@
+---
+- name: Update apt package index
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install Docker prerequisites
+  ansible.builtin.apt:
+    name: #list the packets to manage:
+      - ca-certificates
+      - curl
+      - gnupg
+    state: present #guarantees that the packets are installed - declaration only
+
+- name: Create APT keyrings directory
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: '0755'
+
+- name: Download Docker GPG key
+  ansible.builtin.get_url:
+    url: https://download.docker.com/linux/ubuntu/gpg
+    dest: /etc/apt/keyrings/docker.asc
+    mode: '0644'
+
+- name: Install Python Debian library
+  ansible.builtin.apt:
+    name: python3-debian
+    state: present
+
+- name: Add official Docker repository
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: deb
+    uris: https://download.docker.com/linux/ubuntu
+    suites: jammy
+    components:
+      - stable
+    architectures: amd64
+    signed_by: /etc/apt/keyrings/docker.asc
+    state: present
+
+- name: Update APT cache after adding Docker repository
+  ansible.builtin.apt:
+    update_cache: true
+  changed_when: false
+
+- name: Install Docker Engine and plugins
+  ansible.builtin.apt:
+    name:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-buildx-plugin
+      - docker-compose-plugin
+    state: present
+
+- name: Ensure Docker starts at boot
+  ansible.builtin.systemd_service:
+    name: docker
+    enabled: true #automatically activates Docker's launch at each Ubuntu's launch
+    state: started #checks that Docker is activated immediatly when running the playbook

@@ -1,0 +1,10 @@
+[Unit]
+Description=Twice-daily Cloud-1 certificate renewal check
+
+[Timer]
+OnBootSec=10m
+OnUnitActiveSec=12h
+Unit=cloud-1-certbot-renew.service
+
+[Install]
+WantedBy=timers.target

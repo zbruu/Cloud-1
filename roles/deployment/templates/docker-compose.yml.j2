@@ -1,0 +1,75 @@
+---
+
+services:
+
+  mariadb:
+    image: mariadb:11.8.9
+    restart: unless-stopped
+    stop_grace_period: 1m
+    entrypoint: ["/bin/sh", "-c", "rm -f /var/lib/mysql/tc.log; exec docker-entrypoint.sh mariadbd"]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    environment:
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: "{{ mariadb_password }}"
+      MARIADB_ROOT_PASSWORD: "{{ mariadb_root_password }}"
+    volumes:
+      - mariadb_data:/var/lib/mysql
+  
+  wordpress:
+    image: wordpress:php8.2-fpm
+    restart: unless-stopped
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    environment:
+      WORDPRESS_DB_HOST: mariadb:3306
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: "{{ mariadb_password }}"
+      WORDPRESS_DB_NAME: wordpress
+      CLOUD1_WORDPRESS_URL: "{{ wordpress_url }}"
+    volumes:
+      - wordpress_data:/var/www/html
+  
+  phpmyadmin:
+    image: phpmyadmin:latest
+    restart: unless-stopped
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    environment:
+      PMA_HOST: mariadb #internal adress of MariaDB's service
+      PMA_PORT: 3306 #internal port for MariaDB
+
+  nginx:
+    image: nginx:stable
+    restart: unless-stopped
+    depends_on:
+      - wordpress
+      - phpmyadmin
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /opt/cloud-1/nginx:/etc/nginx/conf.d:ro
+      - wordpress_data:/var/www/html:ro
+      - /opt/cloud-1/acme-challenge:/var/www/certbot:ro
+      - /opt/cloud-1/letsencrypt:/etc/letsencrypt:ro
+
+  certbot:
+    image: certbot/certbot:v5.4.0
+    profiles:
+      - certbot
+    volumes:
+      - /opt/cloud-1/acme-challenge:/var/www/certbot
+      - /opt/cloud-1/letsencrypt:/etc/letsencrypt
+
+volumes:
+  mariadb_data:
+    name: cloud1_mariadb_data
+  wordpress_data:
+    name: cloud1_wordpress_data

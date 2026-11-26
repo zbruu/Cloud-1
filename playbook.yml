@@ -1,0 +1,100 @@
+---
+
+- name: Prepare Cloud-1 server
+  hosts: cloud_servers
+  become: true
+
+  roles:
+    - system
+    - docker
+    - deployment
+
+### Previous version without roles and with test tasks to get to understand Ansible:
+
+# --- #beginning of a yaml document
+
+# - name: First Cloud-1 playbook # - : starter of an element of a list, here our first play
+#   #hosts: localhost #targetted machine : we tell Ansible to work on the local machine
+#   #connection: local #how Ansible reaches targetted machine : we tell Ansible to execute tasks locally (no SSH)
+#   hosts: cloud_servers #using the inventory 's group variable instead of inividual value and tells us where we apply the modules
+#   become: true #to get privilege/sudo access
+
+#   vars: #indicates that we are declaring variables => to separate configuration from execution
+#     test_directory: /tmp/Cloud-1-test-2 #declaration of first variable and value assignation
+#     test_directory_mode: '0700'
+
+#   tasks: #list of operations our play will execute
+#   - name: Display a welcome message
+#     ansible.builtin.debug:
+#       msg: "Hello from Cloud-1!"
+
+#   - name: Display operating system
+#     ansible.builtin.debug:
+#       msg: "Operating system: {{ ansible_facts['distribution'] }}"
+
+#   - name: Create a test directory
+#     ansible.builtin.file:
+#       path: "{{ test_directory }}" #OR variable value: /tmp/Cloud-1-test
+#       state: directory
+#       mode: "{{ test_directory_mode }}" #OR variable value: '0700'
+  
+#   - name: Update apt package index
+#     ansible.builtin.apt:
+#       update_cache: true
+
+#   - name: Install Docker prerequisites
+#     ansible.builtin.apt:
+#       name: #list the packets to manage:
+#         - ca-certificates
+#         - curl
+#         - gnupg
+#       state: present #guarantees that the packets are installed - declaration only
+  
+#   - name: Create APT keyrings directory
+#     ansible.builtin.file:
+#       path: /etc/apt/keyrings
+#       state: directory
+#       mode: '0755'
+
+#   - name: Download Docker GPG key
+#     ansible.builtin.get_url:
+#       url: https://download.docker.com/linux/ubuntu/gpg
+#       dest: /etc/apt/keyrings/docker.asc
+#       mode: '0644'
+
+#   - name: Install Python Debian library
+#     ansible.builtin.apt:
+#       name: python3-debian
+#       state: present
+
+#   - name: Add official Docker repository
+#     ansible.builtin.deb822_repository:
+#       name: docker
+#       types: deb
+#       uris: https://download.docker.com/linux/ubuntu
+#       suites: jammy
+#       components:
+#         - stable
+#       architectures: amd64
+#       signed_by: /etc/apt/keyrings/docker.asc
+#       state: present
+  
+#   - name: Update APT cache after adding Docker repository
+#     ansible.builtin.apt:
+#       update_cache: true
+
+#   - name: Install Docker Engine and plugins
+#     ansible.builtin.apt:
+#       name:
+#         - docker-ce
+#         - docker-ce-cli
+#         - containerd.io
+#         - docker-buildx-plugin
+#         - docker-compose-plugin
+#       state: present
+
+#   - name: Ensure Docker starts at boot
+#     ansible.builtin.systemd_service:
+#       name: docker
+#       enabled: true #automatically activates Docker's launch at each Ubuntu's launch
+#       state: started #checks that Docker is activated immediatly when running the playbook

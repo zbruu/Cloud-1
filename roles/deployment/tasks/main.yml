@@ -1,0 +1,188 @@
+---
+
+- name: Create Cloud-1 deployment directory
+  ansible.builtin.file:
+    path: /opt/cloud-1
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Create ACME challenge directory
+  ansible.builtin.file:
+    path: /opt/cloud-1/acme-challenge
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Create Let's Encrypt data directory
+  ansible.builtin.file:
+    path: /opt/cloud-1/letsencrypt
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Create Nginx configuration directory
+  ansible.builtin.file:
+    path: /opt/cloud-1/nginx
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Check for existing Let's Encrypt IP certificate
+  ansible.builtin.stat:
+    path: "/opt/cloud-1/letsencrypt/live/{{ ansible_host }}/fullchain.pem"
+  register: letsencrypt_certificate_before_deploy
+
+- name: Generate Nginx configuration
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: /opt/cloud-1/nginx/nginx.conf
+    owner: root
+    group: root
+    mode: '0644'
+  vars:
+    tls_enabled: "{{ letsencrypt_certificate_before_deploy.stat.exists }}"
+  register: nginx_config_result
+
+- name: Generate Docker Compose configuration
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: /opt/cloud-1/docker-compose.yml
+    owner: root
+    group: root
+    mode: '0600'
+
+- name: Start Cloud-1 services
+  ansible.builtin.command:
+    cmd: docker compose -f /opt/cloud-1/docker-compose.yml up -d
+  register: compose_result #gets back the result of the command
+  changed_when: "'Started' in compose_result.stdout or 'Recreated' in compose_result.stdout or 'Created' in compose_result.stdout"
+
+- name: Reload Nginx after an existing TLS configuration changes
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - -f
+      - /opt/cloud-1/docker-compose.yml
+      - exec
+      - -T
+      - nginx
+      - nginx
+      - -s
+      - reload
+  when:
+    - letsencrypt_certificate_before_deploy.stat.exists
+    - nginx_config_result.changed
+
+- name: Request Let's Encrypt IP certificate
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - -f
+      - /opt/cloud-1/docker-compose.yml
+      - --profile
+      - certbot
+      - run
+      - --rm
+      - certbot
+      - certonly
+      - --non-interactive
+      - --agree-tos
+      - --register-unsafely-without-email
+      - --preferred-profile
+      - shortlived
+      - --webroot
+      - --webroot-path
+      - /var/www/certbot
+      - --ip-address
+      - "{{ ansible_host }}"
+      - --cert-name
+      - "{{ ansible_host }}"
+  when: not letsencrypt_certificate_before_deploy.stat.exists
+
+- name: Check for the newly issued Let's Encrypt IP certificate
+  ansible.builtin.stat:
+    path: "/opt/cloud-1/letsencrypt/live/{{ ansible_host }}/fullchain.pem"
+  register: letsencrypt_certificate_after_request
+  when: not letsencrypt_certificate_before_deploy.stat.exists
+
+- name: Verify the Let's Encrypt IP certificate was issued
+  ansible.builtin.assert:
+    that:
+      - letsencrypt_certificate_after_request.stat.exists
+    fail_msg: "Certbot completed but the expected certificate file was not created."
+  when: not letsencrypt_certificate_before_deploy.stat.exists
+
+- name: Generate Nginx configuration with TLS
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: /opt/cloud-1/nginx/nginx.conf
+    owner: root
+    group: root
+    mode: '0644'
+  vars:
+    tls_enabled: true
+  when: not letsencrypt_certificate_before_deploy.stat.exists
+
+- name: Reload Nginx after first certificate issuance
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - -f
+      - /opt/cloud-1/docker-compose.yml
+      - exec
+      - -T
+      - nginx
+      - nginx
+      - -s
+      - reload
+  when: not letsencrypt_certificate_before_deploy.stat.exists
+
+- name: Configure WordPress public URL
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - -f
+      - /opt/cloud-1/docker-compose.yml
+      - exec
+      - -T
+      - wordpress
+      - php
+      - -r
+      - 'require "/var/www/html/wp-load.php"; $url = getenv("CLOUD1_WORDPRESS_URL"); $changed = false; foreach (["home", "siteurl"] as $option) { if (get_option($option) !== $url) { update_option($option, $url); $changed = true; } } echo $changed ? "UPDATED" : "UNCHANGED";'
+  register: wordpress_url_result
+  retries: 12
+  delay: 5
+  until: wordpress_url_result.rc == 0
+  changed_when: "'UPDATED' in wordpress_url_result.stdout"
+
+- name: Install certificate renewal systemd service
+  ansible.builtin.template:
+    src: cloud-1-certbot-renew.service.j2
+    dest: /etc/systemd/system/cloud-1-certbot-renew.service
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Install certificate renewal systemd timer
+  ansible.builtin.template:
+    src: cloud-1-certbot-renew.timer.j2
+    dest: /etc/systemd/system/cloud-1-certbot-renew.timer
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Enable certificate renewal timer
+  ansible.builtin.systemd_service:
+    name: cloud-1-certbot-renew.timer
+    enabled: true
+    state: started
+    daemon_reload: true
